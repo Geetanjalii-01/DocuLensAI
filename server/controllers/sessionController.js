@@ -1,0 +1,356 @@
+// Purpose: Creates, lists, loads, and deletes saved sessions.
+
+import Session from "../models/Session.js";
+import DocumentChunk from "../models/DocumentChunk.js";
+import knowledgeStore from "../utils/knowledgeStore.js";
+import {
+  generateSessionTitle,
+  enforceSessionLimit,
+  deleteSessionChunks,
+} from "../utils/sessionHelpers.js";
+import { generateSmartTitle } from "../utils/groqTitle.js";
+import { getDocumentOwnerId } from "../utils/documentOwner.js";
+import { logSafeError, logSafeWarning } from "../utils/safeLogger.js";
+
+// POST /api/sessions: saves the uploaded documents as a session.
+
+export const createSession = async (req, res) => {
+  try {
+    const { documentIds, batchId } = req.body;
+    const userId = req.userId;
+    const ownerId = getDocumentOwnerId(userId, req.deviceId);
+
+    if (!documentIds || !Array.isArray(documentIds) || documentIds.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "No document IDs provided to save.",
+      });
+    }
+
+    if (!batchId) {
+      return res.status(400).json({
+        success: false,
+        message: "No upload batch found. Please upload your documents again.",
+      });
+    }
+
+    const batchDocuments = knowledgeStore.getBatch(batchId, ownerId);
+    const idSet = new Set(documentIds);
+    const matchedDocuments = batchDocuments.filter((doc) => idSet.has(doc.id));
+
+    if (matchedDocuments.length !== idSet.size) {
+      return res.status(404).json({
+        success: false,
+        message: "Documents not found. Please re-upload and try again.",
+      });
+    }
+
+    // Best-effort smart title — fully isolated from Gemini. ANY
+    // failure (timeout, rate limit, bad key) returns null and we
+    // fall straight back to the filename-based title. This can
+    // never block or break session creation.
+    // Passes ALL documents (not just the largest) so a multi-file
+    // upload gets one short combined title, instead of a title
+    // based on a single document.
+    const smartTitle = await generateSmartTitle(
+      matchedDocuments.map((d) => ({ fileName: d.fileName, extractedText: d.extractedText }))
+    );
+    const title = smartTitle || generateSessionTitle(matchedDocuments.map((d) => d.fileName));
+    const titleSource = smartTitle ? "groq" : "fallback";
+
+    const session = await Session.create({
+      userId,
+      title,
+      titleSource,
+      batchId: batchId || null,
+      documents: matchedDocuments.map((doc) => ({
+        fileName: doc.fileName,
+        displayName: doc.displayName || doc.fileName,
+        mimetype: doc.mimetype,
+        extractedText: doc.extractedText,
+        chunkCount: doc.chunkCount || (doc.chunks ? doc.chunks.length : 0),
+      })),
+      responses: {
+        summary: {},
+        notes: {},
+        explain: {},
+      },
+    });
+
+    // Promote this batch's chunks from temporary to permanent so
+    // the 24h TTL cleanup (DocumentChunk.js) never deletes them —
+    // this session now owns them for as long as it exists.
+    if (batchId) {
+      try {
+        await DocumentChunk.updateMany(
+          { batchId, ownerId, permanent: false },
+          { $set: { permanent: true, sessionId: session._id } }
+        );
+      } catch (linkErr) {
+        // Non-blocking — the session itself saved fine; worst
+        // case this batch's chunks expire in 24h and semantic
+        // search on this session won't work until re-uploaded.
+        logSafeWarning("Link chunks to session", linkErr);
+      }
+    }
+
+    await enforceSessionLimit(userId);
+
+    return res.status(201).json({
+      success: true,
+      session: {
+        id: session._id,
+        title: session.title,
+        createdAt: session.createdAt,
+      },
+    });
+
+  } catch (error) {
+    logSafeError("Create session", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to save session.",
+    });
+  }
+};
+
+// GET /api/sessions: returns session summaries for the history sidebar.
+
+export const getAllSessions = async (req, res) => {
+  try {
+    const userId = req.userId;
+
+    const sessions = await Session.find({ userId })
+      .sort({ lastOpenedAt: -1 })
+      .select("title createdAt lastOpenedAt documents.fileName responses")
+      .lean();
+
+    const sessionList = sessions.map((s) => ({
+      id: s._id,
+      title: s.title,
+      createdAt: s.createdAt,
+      lastOpenedAt: s.lastOpenedAt,
+      documentNames: s.documents.map((d) => d.displayName || d.fileName),
+      hasResponses: {
+        summary: !!s.responses?.summary?.result,
+        notes: !!s.responses?.notes?.result,
+        explain: !!s.responses?.explain?.result,
+      },
+    }));
+
+    return res.status(200).json({
+      success: true,
+      sessions: sessionList,
+    });
+
+  } catch (error) {
+    logSafeError("Get all sessions", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch sessions.",
+    });
+  }
+};
+
+// GET /api/sessions/:id: returns a session owned by the current user.
+
+export const getSessionById = async (req, res) => {
+  try {
+    const userId = req.userId;
+    const { id } = req.params;
+
+    const session = await Session.findOne({ _id: id, userId });
+
+    if (!session) {
+      return res.status(404).json({
+        success: false,
+        message: "Session not found.",
+      });
+    }
+
+    // Retroactive title fix — runs EXACTLY ONCE per session. Old
+    // sessions from before this feature still have titleSource
+    // "default" (the schema default). The first time such a
+    // session is reopened, we try Groq once and lock the outcome
+    // — success OR failure — so reopening the same old session
+    // again never re-triggers Groq, never re-rolls the title, and
+    // never spends quota on it a second time.
+    if (session.titleSource === "default") {
+      try {
+        // Passes ALL documents so a multi-file session gets one
+        // combined title instead of a title based on a single doc.
+        const smartTitle = session.documents.length > 0
+          ? await generateSmartTitle(
+              session.documents.map((d) => ({ fileName: d.fileName, extractedText: d.extractedText }))
+            )
+          : null;
+
+        if (smartTitle) {
+          session.title = smartTitle;
+          session.titleSource = "groq";
+        } else {
+          session.titleSource = "fallback"; // lock — never retry
+        }
+      } catch (titleErr) {
+        logSafeWarning("Retroactive title update", titleErr);
+        session.titleSource = "fallback"; // still lock
+      }
+    }
+
+    await session.save();
+
+    return res.status(200).json({
+      success: true,
+      session: {
+        id: session._id,
+        title: session.title,
+        documents: session.documents,
+        responses: session.responses,
+        scopedResponses: session.scopedResponses,
+        chatHistory: session.chatHistory,
+        createdAt: session.createdAt,
+      },
+    });
+
+  } catch (error) {
+    logSafeError("Get session by ID", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch session.",
+    });
+  }
+};
+
+// PATCH /api/sessions/:id: saves a generated response to a session.
+
+export const updateSessionResponse = async (req, res) => {
+  try {
+    const userId = req.userId;
+    const { id } = req.params;
+    const { type, result, tokenBudget, glossary, selectedFileNames } = req.body;
+
+    if (!type || !["summary", "notes", "explain"].includes(type)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid response type.",
+      });
+    }
+
+    if (!result) {
+      return res.status(400).json({
+        success: false,
+        message: "No result provided to save.",
+      });
+    }
+
+    const session = await Session.findOne({ _id: id, userId });
+
+    if (!session) {
+      return res.status(404).json({
+        success: false,
+        message: "Session not found.",
+      });
+    }
+
+    const glossaryData = Array.isArray(glossary) ? glossary.slice(0, 20) : [];
+
+    // Determine the exact file scope this result was generated from —
+    // falls back to the full session if the client didn't send a
+    // selection (older behavior, unchanged for that case).
+    const allFileNames = session.documents.map((d) => d.fileName).sort();
+    const scopeFileNames =
+      Array.isArray(selectedFileNames) && selectedFileNames.length > 0
+        ? [...selectedFileNames].sort()
+        : allFileNames;
+    const isFullSessionScope =
+      JSON.stringify(scopeFileNames) === JSON.stringify(allFileNames);
+
+    // Keep the legacy single-slot response in sync ONLY when the
+    // generation covers the full session — this is what still powers
+    // the "hasResponses" dots in the history sidebar list.
+    if (isFullSessionScope) {
+      session.responses[type] = {
+        result,
+        generatedAt: new Date(),
+        tokenBudget: tokenBudget || null,
+        glossary: glossaryData,
+      };
+    }
+
+    // Always upsert into scopedResponses too — this is what makes a
+    // result generated from a SPECIFIC subset of documents persist and
+    // restore correctly when that same subset is reselected later.
+    const existingIndex = session.scopedResponses.findIndex(
+      (r) =>
+        r.type === type &&
+        JSON.stringify([...r.fileNames].sort()) === JSON.stringify(scopeFileNames)
+    );
+
+    const scopedEntry = {
+      type,
+      fileNames: scopeFileNames,
+      result,
+      generatedAt: new Date(),
+      tokenBudget: tokenBudget || null,
+      glossary: glossaryData,
+    };
+
+    if (existingIndex !== -1) {
+      session.scopedResponses[existingIndex] = scopedEntry;
+    } else {
+      session.scopedResponses.push(scopedEntry);
+    }
+
+    // A real generation just happened — this counts as activity,
+    // unlike simply opening/reading a past session.
+    session.lastOpenedAt = new Date();
+
+    await session.save();
+
+    return res.status(200).json({
+      success: true,
+      message: `${type} response saved.`,
+    });
+
+  } catch (error) {
+    logSafeError("Update session response", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to save response.",
+    });
+  }
+};
+
+// ============================================================
+// DELETE /api/sessions/:id
+// ============================================================
+
+export const deleteSession = async (req, res) => {
+  try {
+    const userId = req.userId;
+    const { id } = req.params;
+
+    await deleteSessionChunks([id], userId);
+
+    const session = await Session.findOneAndDelete({ _id: id, userId });
+
+    if (!session) {
+      return res.status(404).json({
+        success: false,
+        message: "Session not found.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Session deleted.",
+    });
+
+  } catch (error) {
+    logSafeError("Delete session", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to delete session.",
+    });
+  }
+};

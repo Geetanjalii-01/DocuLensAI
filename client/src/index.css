@@ -1,0 +1,358 @@
+/* Purpose: Defines global styles, Tailwind setup, and shared UI utilities. */
+
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --dl-canvas: #f8f7f4;
+  --dl-surface: #ffffff;
+  --dl-surface-elevated: #ffffff;
+  --dl-surface-soft: #f7f5fc;
+  --dl-surface-overlay: rgb(255 255 255 / 90%);
+  --dl-stroke: #e9e6ef;
+  --dl-stroke-strong: #d8d1e8;
+  --dl-text: #29243d;
+  --dl-muted: #777386;
+  --dl-accent: #7257d9;
+  --dl-accent-hover: #6045c4;
+  --dl-accent-rgb: 114, 87, 217;
+  --dl-accent-hover-rgb: 96, 69, 196;
+  --dl-on-accent: #ffffff;
+  --dl-accent-soft: #eae4ff;
+  --dl-success-bg: #dcefe8;
+  --dl-success-border: #c6e2d6;
+  --dl-success-indicator: #5d9a7f;
+  --dl-error-bg: #fce5e5;
+  --dl-error-text: #a53f3f;
+  --dl-warning-text: #8a6a20;
+  --dl-accent-deep: #4c3b91;
+  --dl-glow-secondary: #efeaf8;
+  --dl-overlay: rgb(41 36 61 / 30%);
+  --dl-overlay-soft: rgb(41 36 61 / 20%);
+  --dl-shadow-color: 41, 36, 61;
+  --dl-scrollbar: rgb(119 115 134 / 30%);
+  --dl-scrollbar-hover: rgb(119 115 134 / 48%);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --dl-canvas: #11101a;
+  --dl-surface: #1b1927;
+  --dl-surface-elevated: #242132;
+  --dl-surface-soft: #242132;
+  --dl-surface-overlay: rgb(27 25 39 / 94%);
+  --dl-stroke: #343044;
+  --dl-stroke-strong: #49445f;
+  --dl-text: #f5f3fc;
+  --dl-muted: #a6a1b8;
+  --dl-accent: #a48afb;
+  --dl-accent-hover: #b7a3ff;
+  --dl-accent-rgb: 164, 138, 251;
+  --dl-accent-hover-rgb: 183, 163, 255;
+  --dl-on-accent: #11101a;
+  --dl-accent-soft: #30274d;
+  --dl-surface-soft: var(--dl-surface-elevated);
+  --dl-success-bg: #20352e;
+  --dl-success-border: #34584b;
+  --dl-success-indicator: #76c9a5;
+  --dl-error-bg: #3b252d;
+  --dl-error-text: #f2a4ad;
+  --dl-warning-text: #f0cf83;
+  --dl-accent-deep: #d0c2ff;
+  --dl-glow-secondary: #30274d;
+  --dl-overlay: rgb(0 0 0 / 68%);
+  --dl-overlay-soft: rgb(0 0 0 / 50%);
+  --dl-shadow-color: 0, 0, 0;
+  --dl-scrollbar: rgb(166 161 184 / 30%);
+  --dl-scrollbar-hover: rgb(166 161 184 / 48%);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--dl-canvas);
+  color: var(--dl-text);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  overflow-x: hidden;
+  text-rendering: optimizeLegibility;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+::selection {
+  background: var(--dl-accent-soft);
+  color: var(--dl-text);
+}
+
+:where(button, a, input, textarea, select):focus-visible {
+  outline: 2px solid var(--dl-accent);
+  outline-offset: 3px;
+}
+
+.dl-surface {
+  background: var(--dl-surface);
+  border: 1px solid var(--dl-stroke);
+  box-shadow:
+    0 12px 32px -24px rgba(var(--dl-shadow-color), 0.24),
+    0 2px 6px rgba(var(--dl-shadow-color), 0.08);
+}
+
+.dl-surface-subtle {
+  background: var(--dl-surface-soft);
+  border: 1px solid var(--dl-stroke);
+}
+
+.dl-dropzone {
+  border-style: dashed;
+}
+
+.dl-control {
+  border: 1px solid var(--dl-stroke);
+  background: var(--dl-surface);
+  color: var(--dl-text);
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.dl-control:focus {
+  border-color: var(--dl-accent);
+  box-shadow: 0 0 0 3px rgba(var(--dl-accent-rgb), 0.16);
+  outline: none;
+}
+
+.dl-primary {
+  background: var(--dl-accent);
+  color: var(--dl-on-accent);
+  box-shadow: 0 8px 18px -12px rgba(var(--dl-accent-rgb), 0.56);
+  transition:
+    filter 160ms ease,
+    transform 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.dl-primary:not(:disabled):hover {
+  background: var(--dl-accent-hover);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px -12px rgba(var(--dl-accent-hover-rgb), 0.62);
+}
+
+.dl-icon-control {
+  border: 1px solid var(--dl-stroke);
+  background: var(--dl-surface);
+  color: var(--dl-muted);
+  transition:
+    color 160ms ease,
+    border-color 160ms ease,
+    background-color 160ms ease;
+}
+
+.dl-icon-control:hover {
+  border-color: var(--dl-stroke-strong);
+  background: var(--dl-surface-soft);
+  color: var(--dl-text);
+}
+
+@keyframes fadeIn {
+
+  from {
+    opacity: 0;
+    transform:
+      translateY(20px);
+  }
+
+  to {
+    opacity: 1;
+    transform:
+      translateY(0);
+  }
+}
+
+.animate-fadeIn {
+  animation:
+    fadeIn 0.4s ease;
+}
+
+@keyframes glossaryPop {
+  from { opacity: 0; transform: translateY(2px) scale(0.98); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.glossary-popup {
+  animation: glossaryPop 0.12s ease-out;
+}
+
+/* ── CUSTOM ICON/BUTTON TOOLTIPS ──────────────────────────
+   Replaces native title="" tooltips (OS-rendered square boxes)
+   with a small rounded tooltip matching the app's own styling.
+
+   Usage:
+     data-tooltip="Label text"
+     data-tooltip-pos="bottom" | "right"   (default = above)
+     data-tooltip-align="start" | "end"    (default = center)
+       — use "start" when the trigger sits near the LEFT edge
+         of the screen (tooltip grows rightward instead)
+       — use "end" when the trigger sits near the RIGHT edge
+         of the screen (tooltip grows leftward instead)
+
+   Delay mimics native OS tooltips: a short pause before
+   appearing, instant fade-out on leave. */
+[data-tooltip] {
+  position: relative;
+}
+
+[data-tooltip].fixed {
+  position: fixed;
+}
+[data-tooltip].absolute {
+  position: absolute;
+}
+
+[data-tooltip]::after,
+[data-tooltip]::before {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.1s ease;
+  z-index: 99999;
+}
+
+[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  white-space: nowrap;
+  max-width: min(240px, calc(100vw - 20px));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: var(--dl-surface);
+  color: var(--dl-text);
+  font-size: 11px;
+  font-weight: 500;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--dl-stroke);
+  box-shadow: 0 8px 24px rgba(41, 36, 61, 0.12);
+}
+
+[data-tooltip]::before {
+  content: "";
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  background: var(--dl-surface);
+  transform: rotate(45deg);
+}
+
+/* ── VERTICAL PLACEMENT: default/"top" = above, "bottom" = below ── */
+[data-tooltip]:not([data-tooltip-pos="bottom"]):not([data-tooltip-pos="right"])::after {
+  bottom: calc(100% + 8px);
+}
+[data-tooltip]:not([data-tooltip-pos="bottom"]):not([data-tooltip-pos="right"])::before {
+  bottom: calc(100% + 3px);
+  border-right: 1px solid var(--dl-stroke);
+  border-bottom: 1px solid var(--dl-stroke);
+}
+
+[data-tooltip-pos="bottom"]::after {
+  top: calc(100% + 8px);
+}
+[data-tooltip-pos="bottom"]::before {
+  top: calc(100% + 3px);
+  border-left: 1px solid var(--dl-stroke);
+  border-top: 1px solid var(--dl-stroke);
+}
+
+/* ── HORIZONTAL PLACEMENT (top/bottom variants only) ──────────
+   default: centered on the trigger
+   align="start": box's LEFT edge lines up with trigger's left
+   align="end": box's RIGHT edge lines up with trigger's right
+   The little arrow always stays centered on the trigger itself,
+   regardless of which way the box is shifted. */
+[data-tooltip]:not([data-tooltip-pos="right"]):not([data-tooltip-align])::after {
+  left: 50%;
+  transform: translateX(-50%);
+}
+[data-tooltip]:not([data-tooltip-pos="right"])::before {
+  left: 50%;
+  transform: translateX(-50%) rotate(45deg);
+}
+
+[data-tooltip-align="start"]:not([data-tooltip-pos="right"])::after {
+  left: 0;
+  transform: none;
+}
+[data-tooltip-align="end"]:not([data-tooltip-pos="right"])::after {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
+/* ── RIGHT-SIDE PLACEMENT (collapsed sidebar icons) ───────────
+   Grows into the main content area, so it's inherently safe
+   from left-edge overflow; only clamp so it can't run past the
+   right edge of very narrow viewports. */
+[data-tooltip-pos="right"]::after {
+  left: calc(100% + 8px);
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: min(240px, calc(100vw - 100% - 20px));
+}
+[data-tooltip-pos="right"]::before {
+  left: calc(100% + 3px);
+  top: 50%;
+  transform: translateY(-50%) rotate(45deg);
+  border-left: 1px solid var(--dl-stroke);
+  border-bottom: 1px solid var(--dl-stroke);
+}
+
+@media (hover: hover) {
+  [data-tooltip]:hover::after,
+  [data-tooltip]:hover::before {
+    transition-delay: 0.5s;
+    opacity: 1;
+  }
+}
+
+/* ── GLOBAL MINIMAL SCROLLBAR ─────────────────────────────
+   Applies everywhere (chat messages, desktop sidebar, history
+   panels, hamburger dropdown lists) via one shared rule —
+   thin track, soft rounded thumb, no arrow buttons, matching
+   modern app conventions (Claude/Gemini-style). */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--dl-scrollbar) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--dl-scrollbar);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--dl-scrollbar-hover);
+}
+
+*::-webkit-scrollbar-button {
+  display: none;
+  height: 0;
+  width: 0;
+}
